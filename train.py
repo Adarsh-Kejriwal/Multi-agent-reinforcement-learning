@@ -16,6 +16,9 @@ p.add_argument("--max_incidents", type=int, default=4)
 p.add_argument("--ep_len", type=int, default=100)
 p.add_argument("--eval_every", type=int, default=50)
 p.add_argument("--eval_episodes", type=int, default=20)
+p.add_argument("--target_every", type=int, default=None,
+               help="Q-learners: gradient updates between target-network syncs "
+                    "(default 200 for iql/vdn, 2000 for qmix; qmix diverges at 200)")
 p.add_argument("--rollout_episodes", type=int, default=8, help="MAPPO: episodes per PPO update")
 p.add_argument("--tag", default="", help="suffix for output names, e.g. _nocoll (used by evaluate/plot --tag)")
 # ablation switches
@@ -32,7 +35,11 @@ nA = env.n_actions
 if args.algo == "mappo":
     agent = MAPPO(args.n_agents, env.obs_dim, env.state_dim, nA, use_id=not args.no_agent_id)
 else:
-    agent = QLearner(args.algo, args.n_agents, env.obs_dim, env.state_dim, nA,
+    # one update per env step => 200 updates is only ~2 episodes. IQL/VDN tolerate that, but QMIX's mixer
+    # (state-dependent bias fed back through its own bootstrapped target) diverges: Q_tot reached >1e4 vs
+    # true returns of order 10. A slower target sync keeps it bounded.
+    target_every = args.target_every or (2000 if args.algo == "qmix" else 200)
+    agent = QLearner(args.algo, args.n_agents, env.obs_dim, env.state_dim, nA, target_every=target_every,
                      eps_decay_steps=int(0.6 * args.episodes * args.ep_len), use_id=not args.no_agent_id)
 name = f"{args.algo}{args.tag}_n{args.n_agents}_s{args.seed}"
 log = CSVLogger(f"results/{name}.csv")

@@ -29,7 +29,7 @@ python plot_results.py --n_agents 3
 python scripts/demo_gif.py --algo qmix
 bash scripts/run_all.sh                           # everything
 ```
-Useful flags: `--n_agents`, `--grid`, `--max_incidents`, `--ep_len`, `--seed`, `--tag`.
+Useful flags: `--n_agents`, `--grid`, `--max_incidents`, `--ep_len`, `--seed`, `--tag`, `--target_every`.
 
 Ablation flags (give each variant its own `--tag`; every trained model also saves a `.json` with its settings,
 so `evaluate.py`, `plot_results.py` and `demo_gif.py` rebuild the right env/network when passed the same `--tag`):
@@ -63,6 +63,11 @@ Returns are only comparable between runs with the same reward settings.
   collisions per episode because all agents chase the same target and then stack on one cell. Learned policies
   should aim to match its resolve rate while cutting collisions. Expect to need the full episode budget and some
   tuning (learning rate, epsilon schedule, reward weights) to get there.
+- **QMIX fix:** QMIX used to diverge (Q_tot above 1e4 while true returns are of order 10) because the target
+  network was synced every 200 gradient updates, i.e. every ~2 episodes. `--target_every` now defaults to 2000
+  for QMIX (200 for IQL/VDN, unchanged). In 650-episode diagnostic runs (1 seed, compressed schedule) QMIX now
+  learns steadily (eval return about -5, resolve about 0.37) but is still behind VDN (about -1.8, resolve about 0.48);
+  the full 1500-episode, 3-seed run is still needed to see where it ends up.
 - Known simplification: the 100-step time limit is treated as a terminal state (no bootstrapping at the end).
 - Full multi-seed results have **not** been produced yet; run `scripts/run_all.sh`.
 
