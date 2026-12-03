@@ -21,12 +21,13 @@ class DispatchEnv:
 
     def __init__(self, grid=8, n_agents=3, max_incidents=4, ep_len=100, spawn_prob=0.2,
                  ttl=25, resolve_bonus=1.0, expire_penalty=0.5, waiting_cost=0.01,
-                 collision_penalty=0.1, seed=None):
+                 collision_penalty=0.1, no_teammates=False, seed=None):
         self.grid, self.n_agents, self.M = grid, n_agents, max_incidents
         self.ep_len, self.spawn_prob, self.ttl = ep_len, spawn_prob, ttl
         self.rb, self.ep, self.wc, self.cp = resolve_bonus, expire_penalty, waiting_cost, collision_penalty
         self.rng = np.random.default_rng(seed)
-        self.obs_dim = 2 + 6 * self.M + 2 * (n_agents - 1)
+        self.no_teammates = no_teammates
+        self.obs_dim = 2 + 6 * self.M + (0 if no_teammates else 2 * (n_agents - 1))
         self.state_dim = 2 * n_agents + 6 * self.M
         self.reset()
 
@@ -57,7 +58,7 @@ class DispatchEnv:
         for a in range(self.n_agents):
             f = [*(self.apos[a] / g)] + self._inc_features(self.apos[a])
             for b in range(self.n_agents):
-                if b != a:
+                if b != a and not self.no_teammates:
                     f += [*((self.apos[b] - self.apos[a]) / g)]
             obs[a] = f
         return obs

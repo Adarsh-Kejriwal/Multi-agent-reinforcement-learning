@@ -9,13 +9,24 @@ def set_seed(s):
     random.seed(s); np.random.seed(s); torch.manual_seed(s)
 
 
+ENV_KEYS = ("grid", "n_agents", "max_incidents", "ep_len", "collision_penalty", "waiting_cost", "no_teammates")
+
+
+def env_config(args):
+    """Env-defining settings from an argparse namespace or dict (missing keys fall back to env defaults)."""
+    d = args if isinstance(args, dict) else vars(args)
+    return {k: d[k] for k in ENV_KEYS if k in d}
+
+
 def make_env(args, seed=None):
-    return DispatchEnv(grid=args.grid, n_agents=args.n_agents, max_incidents=args.max_incidents,
-                       ep_len=args.ep_len, seed=seed)
+    return DispatchEnv(**env_config(args), seed=seed)
 
 
-def agent_inputs(obs):
-    """Append a one-hot agent id so parameter-shared networks can specialise. obs: [..., n, od]"""
+def agent_inputs(obs, use_id=True):
+    """Append a one-hot agent id so parameter-shared networks can specialise. obs: [..., n, od]
+    use_id=False (ablation) returns the observation unchanged."""
+    if not use_id:
+        return obs
     n = obs.shape[-2]
     eye = np.broadcast_to(np.eye(n, dtype=np.float32), obs.shape[:-1] + (n,))
     return np.concatenate([obs, eye], axis=-1)
