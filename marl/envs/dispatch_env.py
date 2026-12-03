@@ -9,6 +9,7 @@ Reward is a single shared team reward (cooperative):
   - priority * expire_penalty      when an incident expires
   - waiting_cost * sum(priority)   per step for all open incidents
   - collision_penalty              per pair of agents sharing a cell with no incident there
+                                   (incidents resolved this very step still count as 'there')
 """
 import numpy as np
 
@@ -85,6 +86,7 @@ class DispatchEnv:
         self.t += 1
         self.apos = np.clip(self.apos + MOVES[np.asarray(actions)], 0, self.grid - 1)
         r = 0.0
+        open_before = self.active.copy()   # incidents open when agents arrived (before resolution)
         for i in np.where(self.active)[0]:
             n_here = int((self.apos == self.pos[i]).all(axis=1).sum())
             if n_here >= self.need[i]:
@@ -103,7 +105,7 @@ class DispatchEnv:
         for a in range(self.n_agents):  # collisions: same cell, no open incident there
             for b in range(a + 1, self.n_agents):
                 if (self.apos[a] == self.apos[b]).all():
-                    on_inc = (self.active & (self.pos == self.apos[a]).all(axis=1)).any()
+                    on_inc = (open_before & (self.pos == self.apos[a]).all(axis=1)).any()
                     if not on_inc:
                         r -= self.cp
                         self.stats["collisions"] += 1
