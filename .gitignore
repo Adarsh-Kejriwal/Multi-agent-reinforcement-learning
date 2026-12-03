@@ -1,0 +1,19 @@
+# Python virtual environments & cache
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+
+# Logs, checkpoints, and large data
+logs/
+runs/
+wandb/
+checkpoints/
+*.csv
+*.pt
+*.pth
+*.h5
+
+results/
+.vscode/

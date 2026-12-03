@@ -1,0 +1,7 @@
+torch>=2.0
+numpy
+pandas
+matplotlib
+pillow
+# optional, only for scripts/sanity_simple_spread.py
+# pettingzoo[mpe]
