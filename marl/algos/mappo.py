@@ -11,10 +11,10 @@ def mlp(i, o, hid=128):
 
 class MAPPO:
     def __init__(self, n_agents, obs_dim, state_dim, n_actions, lr=3e-4, gamma=0.97, lam=0.95,
-                 clip=0.2, epochs=8, minibatches=4, ent_coef=0.01, vf_coef=0.5, grad_clip=10.0):
-        self.n, self.gamma, self.lam, self.clip = n_agents, gamma, lam, clip
+                 clip=0.2, epochs=8, minibatches=4, ent_coef=0.01, vf_coef=0.5, grad_clip=10.0, use_id=True):
+        self.n, self.gamma, self.lam, self.clip, self.use_id = n_agents, gamma, lam, clip, use_id
         self.epochs, self.mb, self.ent, self.vf, self.gc = epochs, minibatches, ent_coef, vf_coef, grad_clip
-        self.actor, self.critic = mlp(obs_dim + n_agents, n_actions), mlp(state_dim, 1)
+        self.actor, self.critic = mlp(obs_dim + (n_agents if use_id else 0), n_actions), mlp(state_dim, 1)
         self.opt = torch.optim.Adam(list(self.actor.parameters()) + list(self.critic.parameters()), lr=lr)
         self.reset_buffer()
 
@@ -23,7 +23,7 @@ class MAPPO:
 
     @torch.no_grad()
     def act(self, obs, state=None, explore=False):
-        dist = torch.distributions.Categorical(logits=self.actor(torch.as_tensor(agent_inputs(obs))))
+        dist = torch.distributions.Categorical(logits=self.actor(torch.as_tensor(agent_inputs(obs, self.use_id))))
         a = dist.sample() if explore else dist.probs.argmax(-1)
         if not explore:
             return a.numpy()
@@ -31,7 +31,7 @@ class MAPPO:
         return a.numpy(), dist.log_prob(a).numpy(), v
 
     def store(self, obs, state, a, logp, r, done, v):
-        for k, x in zip(("o", "s", "a", "logp", "r", "d", "v"), (agent_inputs(obs), state, a, logp, r, float(done), v)):
+        for k, x in zip(("o", "s", "a", "logp", "r", "d", "v"), (agent_inputs(obs, self.use_id), state, a, logp, r, float(done), v)):
             self.B[k].append(x)
 
     def update(self):

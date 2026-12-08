@@ -38,9 +38,9 @@ class QMixer(nn.Module):
 
 
 class Replay:
-    def __init__(self, cap, n, obs_dim, state_dim):
+    def __init__(self, cap, n, in_dim, state_dim):
         self.cap, self.i, self.size = cap, 0, 0
-        self.o = np.zeros((cap, n, obs_dim + n), np.float32); self.o2 = np.zeros_like(self.o)
+        self.o = np.zeros((cap, n, in_dim), np.float32); self.o2 = np.zeros_like(self.o)
         self.s = np.zeros((cap, state_dim), np.float32); self.s2 = np.zeros_like(self.s)
         self.a = np.zeros((cap, n), np.int64); self.r = np.zeros(cap, np.float32); self.d = np.zeros(cap, np.float32)
 
@@ -58,17 +58,18 @@ class Replay:
 class QLearner:
     def __init__(self, mode, n_agents, obs_dim, state_dim, n_actions, lr=5e-4, gamma=0.97,
                  buffer=50_000, batch=128, target_every=200, eps_start=1.0, eps_end=0.05,
-                 eps_decay_steps=30_000, grad_clip=10.0):
+                 eps_decay_steps=30_000, grad_clip=10.0, use_id=True):
         assert mode in ("iql", "vdn", "qmix")
-        self.mode, self.n, self.nA, self.gamma = mode, n_agents, n_actions, gamma
-        self.q = AgentQNet(obs_dim + n_agents, n_actions)
-        self.q_t = AgentQNet(obs_dim + n_agents, n_actions); self.q_t.load_state_dict(self.q.state_dict())
+        self.mode, self.n, self.nA, self.gamma, self.use_id = mode, n_agents, n_actions, gamma, use_id
+        in_dim = obs_dim + (n_agents if use_id else 0)
+        self.q = AgentQNet(in_dim, n_actions)
+        self.q_t = AgentQNet(in_dim, n_actions); self.q_t.load_state_dict(self.q.state_dict())
         params = list(self.q.parameters())
         if mode == "qmix":
             self.mix, self.mix_t = QMixer(n_agents, state_dim), QMixer(n_agents, state_dim)
             self.mix_t.load_state_dict(self.mix.state_dict()); params += list(self.mix.parameters())
         self.opt = torch.optim.Adam(params, lr=lr)
-        self.buf = Replay(buffer, n_agents, obs_dim, state_dim)
+        self.buf = Replay(buffer, n_agents, in_dim, state_dim)
         self.batch, self.target_every, self.clip = batch, target_every, grad_clip
         self.eps0, self.eps1, self.eps_steps, self.steps, self.updates = eps_start, eps_end, eps_decay_steps, 0, 0
 
@@ -78,14 +79,14 @@ class QLearner:
 
     @torch.no_grad()
     def act(self, obs, explore=False):
-        greedy = self.q(torch.as_tensor(agent_inputs(obs))).argmax(-1).numpy()
+        greedy = self.q(torch.as_tensor(agent_inputs(obs, self.use_id))).argmax(-1).numpy()
         if not explore:
             return greedy
         rnd = np.random.randint(0, self.nA, self.n)             # independent epsilon-greedy per agent
         return np.where(np.random.rand(self.n) < self.epsilon, rnd, greedy)
 
     def store(self, obs, s, a, r, obs2, s2, done):
-        self.buf.add(agent_inputs(obs), s, a, r, agent_inputs(obs2), s2, float(done)); self.steps += 1
+        self.buf.add(agent_inputs(obs, self.use_id), s, a, r, agent_inputs(obs2, self.use_id), s2, float(done)); self.steps += 1
 
     def update(self):
         if self.buf.size < self.batch * 5:

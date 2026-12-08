@@ -9,6 +9,16 @@ Reward is a single shared team reward (cooperative):
   - priority * expire_penalty      when an incident expires
   - waiting_cost * sum(priority)   per step for all open incidents
   - collision_penalty              per pair of agents sharing a cell with no incident there
+                                   (incidents resolved this very step still count as 'there')
+
+Optional progress bonus (shaping > 0, default off, used for TRAINING only):
+  + shaping * priority * (d_before - d_after)   for every incident that is still open after the step,
+    where d = mean Manhattan distance of the `need` closest agents to that incident. A step that brings the
+    team closer to an open incident earns a small bonus; stepping back costs the same, so dithering nets zero
+    and the bonus telescopes to at most shaping * priority * (starting distance) per incident. Only the agent(s)
+    closest to an incident change its distance, so agents are not rewarded for crowding onto one target.
+info["task_reward"] is the reward WITHOUT the bonus; evaluation and logged returns use it, so returns stay
+comparable between runs with and without shaping.
 """
 import numpy as np
 
@@ -20,12 +30,13 @@ class DispatchEnv:
 
     def __init__(self, grid=8, n_agents=3, max_incidents=4, ep_len=100, spawn_prob=0.2,
                  ttl=25, resolve_bonus=1.0, expire_penalty=0.5, waiting_cost=0.01,
-                 collision_penalty=0.1, seed=None):
+                 collision_penalty=0.1, no_teammates=False, shaping=0.0, seed=None):
         self.grid, self.n_agents, self.M = grid, n_agents, max_incidents
         self.ep_len, self.spawn_prob, self.ttl = ep_len, spawn_prob, ttl
         self.rb, self.ep, self.wc, self.cp = resolve_bonus, expire_penalty, waiting_cost, collision_penalty
         self.rng = np.random.default_rng(seed)
-        self.obs_dim = 2 + 6 * self.M + 2 * (n_agents - 1)
+        self.no_teammates, self.shaping = no_teammates, shaping
+        self.obs_dim = 2 + 6 * self.M + (0 if no_teammates else 2 * (n_agents - 1))
         self.state_dim = 2 * n_agents + 6 * self.M
         self.reset()
 
@@ -39,6 +50,11 @@ class DispatchEnv:
             self.prio[i] = self.rng.choice([1, 2, 3], p=[0.4, 0.35, 0.25])
             self.need[i] = 2 if self.prio[i] == 3 else 1
             self.life[i] = self.ttl
+
+    def _dist(self, i, apos):
+        """Mean Manhattan distance of the need[i] closest agents to incident i."""
+        d = np.sort(np.abs(apos - self.pos[i]).sum(axis=1))
+        return float(d[:self.need[i]].mean())
 
     def _inc_features(self, origin=None):
         """Per-slot features: active, (x, y) absolute or relative to `origin`, prio, need, ttl."""
@@ -56,7 +72,7 @@ class DispatchEnv:
         for a in range(self.n_agents):
             f = [*(self.apos[a] / g)] + self._inc_features(self.apos[a])
             for b in range(self.n_agents):
-                if b != a:
+                if b != a and not self.no_teammates:
                     f += [*((self.apos[b] - self.apos[a]) / g)]
             obs[a] = f
         return obs
@@ -83,8 +99,10 @@ class DispatchEnv:
 
     def step(self, actions):
         self.t += 1
+        d_before = {i: self._dist(i, self.apos) for i in np.where(self.active)[0]} if self.shaping else {}
         self.apos = np.clip(self.apos + MOVES[np.asarray(actions)], 0, self.grid - 1)
         r = 0.0
+        open_before = self.active.copy()   # incidents open when agents arrived (before resolution)
         for i in np.where(self.active)[0]:
             n_here = int((self.apos == self.pos[i]).all(axis=1).sum())
             if n_here >= self.need[i]:
@@ -103,13 +121,18 @@ class DispatchEnv:
         for a in range(self.n_agents):  # collisions: same cell, no open incident there
             for b in range(a + 1, self.n_agents):
                 if (self.apos[a] == self.apos[b]).all():
-                    on_inc = (self.active & (self.pos == self.apos[a]).all(axis=1)).any()
+                    on_inc = (open_before & (self.pos == self.apos[a]).all(axis=1)).any()
                     if not on_inc:
                         r -= self.cp
                         self.stats["collisions"] += 1
+        task_r = float(r)
+        if self.shaping:  # progress bonus on incidents that are still open (not resolved/expired this step)
+            for i, d0 in d_before.items():
+                if self.active[i]:
+                    r += self.shaping * self.prio[i] * (d0 - self._dist(i, self.apos))
         self._spawn()
         done = self.t >= self.ep_len
-        return self._obs(), self._state(), float(r), done, dict(self.stats)
+        return self._obs(), self._state(), float(r), done, dict(self.stats, task_reward=task_r)
 
     def episode_metrics(self):
         s = self.stats
