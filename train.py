@@ -27,6 +27,8 @@ p.add_argument("--waiting_cost", type=float, default=0.01, help="0 = no waiting 
 p.add_argument("--shaping", type=float, default=0.0,
                help="progress bonus per cell of distance gained towards an open incident (x priority); 0 = off. "
                     "Used for training only: logged/evaluated returns exclude it")
+p.add_argument("--sort_obs", action="store_true",
+               help="observation: incidents ordered nearest-first per agent, plus an explicit distance feature")
 p.add_argument("--no_teammates", action="store_true", help="hide teammate positions from observations")
 p.add_argument("--no_agent_id", action="store_true", help="do not append one-hot agent id to the network input")
 args = p.parse_args()

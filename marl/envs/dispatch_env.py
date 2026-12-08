@@ -19,6 +19,11 @@ Optional progress bonus (shaping > 0, default off, used for TRAINING only):
     closest to an incident change its distance, so agents are not rewarded for crowding onto one target.
 info["task_reward"] is the reward WITHOUT the bonus; evaluation and logged returns use it, so returns stay
 comparable between runs with and without shaping.
+
+Optional observation layout (sort_obs=True, default off): each agent sees the incident slots ordered by
+distance to itself (nearest first, inactive slots last) with one extra feature per slot, the normalised
+Manhattan distance. Slot order is otherwise arbitrary, so without this the network has to work out
+"which incident is nearest to me" from raw coordinates. The global state is unchanged.
 """
 import numpy as np
 
@@ -30,13 +35,13 @@ class DispatchEnv:
 
     def __init__(self, grid=8, n_agents=3, max_incidents=4, ep_len=100, spawn_prob=0.2,
                  ttl=25, resolve_bonus=1.0, expire_penalty=0.5, waiting_cost=0.01,
-                 collision_penalty=0.1, no_teammates=False, shaping=0.0, seed=None):
+                 collision_penalty=0.1, no_teammates=False, shaping=0.0, sort_obs=False, seed=None):
         self.grid, self.n_agents, self.M = grid, n_agents, max_incidents
         self.ep_len, self.spawn_prob, self.ttl = ep_len, spawn_prob, ttl
         self.rb, self.ep, self.wc, self.cp = resolve_bonus, expire_penalty, waiting_cost, collision_penalty
         self.rng = np.random.default_rng(seed)
-        self.no_teammates, self.shaping = no_teammates, shaping
-        self.obs_dim = 2 + 6 * self.M + (0 if no_teammates else 2 * (n_agents - 1))
+        self.no_teammates, self.shaping, self.sort_obs = no_teammates, shaping, sort_obs
+        self.obs_dim = 2 + (7 if sort_obs else 6) * self.M + (0 if no_teammates else 2 * (n_agents - 1))
         self.state_dim = 2 * n_agents + 6 * self.M
         self.reset()
 
@@ -56,21 +61,28 @@ class DispatchEnv:
         d = np.sort(np.abs(apos - self.pos[i]).sum(axis=1))
         return float(d[:self.need[i]].mean())
 
-    def _inc_features(self, origin=None):
-        """Per-slot features: active, (x, y) absolute or relative to `origin`, prio, need, ttl."""
+    def _inc_features(self, origin=None, sort=False):
+        """Per-slot features: active, (x, y) absolute or relative to `origin`, prio, need, ttl
+        (+ normalised distance to `origin` when sort=True, with slots ordered nearest first)."""
         g, f = self.grid, []
-        for i in range(self.M):
+        order = range(self.M)
+        if sort:
+            dist = np.where(self.active, np.abs(self.pos - origin).sum(axis=1), 10 ** 6)
+            order = np.argsort(dist, kind="stable")
+        for i in order:
             xy = (self.pos[i] - (0 if origin is None else origin)) / g
             f += [float(self.active[i]), *(xy * self.active[i]),
                   self.prio[i] / 3 * self.active[i], self.need[i] / 2 * self.active[i],
                   self.life[i] / self.ttl * self.active[i]]
+            if sort:
+                f.append(float(dist[i]) / (2 * (g - 1)) * self.active[i])
         return f
 
     def _obs(self):
         g = self.grid
         obs = np.zeros((self.n_agents, self.obs_dim), dtype=np.float32)
         for a in range(self.n_agents):
-            f = [*(self.apos[a] / g)] + self._inc_features(self.apos[a])
+            f = [*(self.apos[a] / g)] + self._inc_features(self.apos[a], sort=self.sort_obs)
             for b in range(self.n_agents):
                 if b != a and not self.no_teammates:
                     f += [*((self.apos[b] - self.apos[a]) / g)]
