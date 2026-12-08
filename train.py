@@ -24,6 +24,9 @@ p.add_argument("--tag", default="", help="suffix for output names, e.g. _nocoll 
 # ablation switches
 p.add_argument("--collision_penalty", type=float, default=0.1, help="0 = no collision penalty")
 p.add_argument("--waiting_cost", type=float, default=0.01, help="0 = no waiting cost")
+p.add_argument("--shaping", type=float, default=0.0,
+               help="progress bonus per cell of distance gained towards an open incident (x priority); 0 = off. "
+                    "Used for training only: logged/evaluated returns exclude it")
 p.add_argument("--no_teammates", action="store_true", help="hide teammate positions from observations")
 p.add_argument("--no_agent_id", action="store_true", help="do not append one-hot agent id to the network input")
 args = p.parse_args()
@@ -51,14 +54,14 @@ for ep in range(1, args.episodes + 1):
     while not done:
         if args.algo == "mappo":
             a, logp, v = agent.act(obs, state, explore=True)
-            obs2, state2, r, done, _ = env.step(a)
+            obs2, state2, r, done, info = env.step(a)
             agent.store(obs, state, a, logp, r, done, v)
         else:
             a = agent.act(obs, explore=True)
-            obs2, state2, r, done, _ = env.step(a)
+            obs2, state2, r, done, info = env.step(a)
             agent.store(obs, state, a, r, obs2, state2, done)
             agent.update()
-        obs, state, ret = obs2, state2, ret + r
+        obs, state, ret = obs2, state2, ret + info["task_reward"]
     train_ret.append(ret)
     if args.algo == "mappo" and ep % args.rollout_episodes == 0:
         agent.update()

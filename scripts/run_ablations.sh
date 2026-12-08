@@ -13,4 +13,5 @@ run() {  # run <tag> <extra flags...>
 run _noid      --no_agent_id                 # no agent-id input (shared net cannot specialise)
 run _nocoll    --collision_penalty 0         # no collision penalty
 run _nowait    --waiting_cost 0              # no waiting cost
+run _shape      --shaping 0.2                 # progress bonus (reward shaping); returns stay comparable
 run _noteam    --no_teammates                # no teammate positions (communication ablation)

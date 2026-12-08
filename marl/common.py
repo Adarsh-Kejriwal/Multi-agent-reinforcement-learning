@@ -9,7 +9,7 @@ def set_seed(s):
     random.seed(s); np.random.seed(s); torch.manual_seed(s)
 
 
-ENV_KEYS = ("grid", "n_agents", "max_incidents", "ep_len", "collision_penalty", "waiting_cost", "no_teammates")
+ENV_KEYS = ("grid", "n_agents", "max_incidents", "ep_len", "collision_penalty", "waiting_cost", "no_teammates", "shaping")
 
 
 def env_config(args):
@@ -39,7 +39,7 @@ def evaluate(env_fn, act_fn, episodes=20, seed0=10_000):
         env = env_fn(seed0 + ep)
         obs, _ = env.reset(); done, ret = False, 0.0
         while not done:
-            obs, _, r, done, _ = env.step(act_fn(env, obs)); ret += r
+            obs, _, r, done, info = env.step(act_fn(env, obs)); ret += info.get("task_reward", r)
         m = env.episode_metrics(); m["return"] = ret; rows.append(m)
     return {k: float(np.mean([r[k] for r in rows])) for k in rows[0]}
 

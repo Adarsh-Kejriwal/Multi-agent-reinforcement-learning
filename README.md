@@ -29,7 +29,7 @@ python plot_results.py --n_agents 3
 python scripts/demo_gif.py --algo qmix
 bash scripts/run_all.sh                           # everything
 ```
-Useful flags: `--n_agents`, `--grid`, `--max_incidents`, `--ep_len`, `--seed`, `--tag`, `--target_every`.
+Useful flags: `--n_agents`, `--grid`, `--max_incidents`, `--ep_len`, `--seed`, `--tag`, `--target_every`, `--shaping`.
 
 Ablation flags (give each variant its own `--tag`; every trained model also saves a `.json` with its settings,
 so `evaluate.py`, `plot_results.py` and `demo_gif.py` rebuild the right env/network when passed the same `--tag`):
@@ -40,7 +40,13 @@ python train.py --algo mappo --tag _noteam --no_teammates            # hide team
 python evaluate.py --n_agents 3 --tag _nocoll
 python plot_results.py --n_agents 3 --tag _nocoll
 ```
-Returns are only comparable between runs with the same reward settings.
+Returns are only comparable between runs with the same reward settings. The one exception is `--shaping`:
+its bonus is used for training only, and logged/evaluated returns (`info["task_reward"]`) exclude it, so shaped
+and unshaped runs can be compared directly.
+
+Progress bonus: `--shaping 0.2` adds `0.2 * priority * (distance gained)` for every incident still open after the
+step (distance = mean Manhattan distance of the `need` closest agents). Moving closer pays, moving away costs the
+same, so dithering nets zero. Default is 0 (off).
 
 ## Environment summary
 - Actions (discrete, 5): stay, up, down, left, right.
@@ -68,6 +74,12 @@ Returns are only comparable between runs with the same reward settings.
   for QMIX (200 for IQL/VDN, unchanged). In 650-episode diagnostic runs (1 seed, compressed schedule) QMIX now
   learns steadily (eval return about -5, resolve about 0.37) but is still behind VDN (about -1.8, resolve about 0.48);
   the full 1500-episode, 3-seed run is still needed to see where it ends up.
+- **Progress bonus (`--shaping`, optional):** agents get no reward until they actually reach an incident, which
+  is a hard exploration problem on the grid. In 650-episode diagnostic runs (1 seed, 10 eval episodes, so treat
+  differences of ~0.1 resolve rate as indicative only), at episode 600: VDN went from -1.8 return / 0.48 resolve
+  (no bonus) to +0.5 / 0.56 (`--shaping 0.05`) and +1.9 / 0.59 (`--shaping 0.2`); QMIX went from -5.3 / 0.36 to
+  -4.1 / 0.43 (`--shaping 0.2`). It helps in every run, but learned policies are still far below greedy-nearest
+  (0.99 resolve, +14.5 return), so it is not a full fix. Run the full 3-seed sweep with and without it.
 - Known simplification: the 100-step time limit is treated as a terminal state (no bootstrapping at the end).
 - Full multi-seed results have **not** been produced yet; run `scripts/run_all.sh`.
 
