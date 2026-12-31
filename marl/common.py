@@ -9,7 +9,7 @@ def set_seed(s):
     random.seed(s); np.random.seed(s); torch.manual_seed(s)
 
 
-ENV_KEYS = ("grid", "n_agents", "max_incidents", "ep_len", "collision_penalty", "waiting_cost", "no_teammates", "shaping")
+ENV_KEYS = ("grid", "n_agents", "max_incidents", "ep_len", "collision_penalty", "waiting_cost", "no_teammates", "shaping", "sort_obs")
 
 
 def env_config(args):

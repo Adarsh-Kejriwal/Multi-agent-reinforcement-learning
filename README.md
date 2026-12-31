@@ -29,7 +29,7 @@ python plot_results.py --n_agents 3
 python scripts/demo_gif.py --algo qmix
 bash scripts/run_all.sh                           # everything
 ```
-Useful flags: `--n_agents`, `--grid`, `--max_incidents`, `--ep_len`, `--seed`, `--tag`, `--target_every`, `--shaping`.
+Useful flags: `--n_agents`, `--grid`, `--max_incidents`, `--ep_len`, `--seed`, `--tag`, `--target_every`, `--shaping`, `--sort_obs`.
 
 Ablation flags (give each variant its own `--tag`; every trained model also saves a `.json` with its settings,
 so `evaluate.py`, `plot_results.py` and `demo_gif.py` rebuild the right env/network when passed the same `--tag`):
@@ -47,6 +47,10 @@ and unshaped runs can be compared directly.
 Progress bonus: `--shaping 0.2` adds `0.2 * priority * (distance gained)` for every incident still open after the
 step (distance = mean Manhattan distance of the `need` closest agents). Moving closer pays, moving away costs the
 same, so dithering nets zero. Default is 0 (off).
+
+Observation layout: `--sort_obs` shows each agent the incident slots ordered nearest-first (inactive last) with an
+explicit distance feature per slot (default off, so old models and results keep working). Recommended settings:
+`--sort_obs --shaping 0.2`, e.g. `EXTRA="--sort_obs --shaping 0.2" TAG=_best bash scripts/run_all.sh`.
 
 ## Environment summary
 - Actions (discrete, 5): stay, up, down, left, right.
@@ -80,6 +84,19 @@ same, so dithering nets zero. Default is 0 (off).
   (no bonus) to +0.5 / 0.56 (`--shaping 0.05`) and +1.9 / 0.59 (`--shaping 0.2`); QMIX went from -5.3 / 0.36 to
   -4.1 / 0.43 (`--shaping 0.2`). It helps in every run, but learned policies are still far below greedy-nearest
   (0.99 resolve, +14.5 return), so it is not a full fix. Run the full 3-seed sweep with and without it.
+- **Sorted observations (`--sort_obs`), the biggest gain so far:** slot order used to be arbitrary, so the network
+  had to work out "which incident is nearest to me" from raw coordinates. Diagnostic runs, VDN, 650 episodes,
+  1 seed, 10 eval episodes, at episode 600 (greedy-nearest: +14.5 return, 0.99 resolve, ~170 collisions):
+
+  | VDN setting | return | resolve | collisions |
+  |---|---|---|---|
+  | baseline | -1.8 | 0.48 | 3 |
+  | `--shaping 0.2` | +1.9 | 0.59 | 6 |
+  | `--sort_obs` | +3.3 | 0.68 | 9 |
+  | `--sort_obs --shaping 0.2` | +14.0 | 0.85 | 12 |
+
+  QMIX (600 episodes) with both: +4.1 / 0.65 (from -5.3 / 0.36), but noisier, and still well behind VDN. These are
+  single-seed numbers on a short schedule; confirm with the full 3-seed, 1500-episode sweep.
 - Known simplification: the 100-step time limit is treated as a terminal state (no bootstrapping at the end).
 - Full multi-seed results have **not** been produced yet; run `scripts/run_all.sh`.
 
